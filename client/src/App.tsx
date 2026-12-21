@@ -24,8 +24,9 @@ const TILES = [
 ];
 
 const initials = (n: string) =>
-  n
+  (n || "")
     .split(" ")
+    .filter(Boolean)
     .map((w) => w[0])
     .slice(0, 2)
     .join("");
@@ -75,7 +76,7 @@ export default function App() {
     const t = setTimeout(() => {
       getMentors(f)
         .then((d) => {
-          setList(d);
+          setList(Array.isArray(d) ? d : []);
           setState("ready");
         })
         .catch(() => setState("error"));
@@ -91,29 +92,28 @@ export default function App() {
 
   return (
     <>
+      <div className="top-bar">
+        <div className="wrap">
+          Made by <b>Olivia</b> · 7+ years in college essay guidance | GCC Certified Career Counselor | Content Specialist @The Red Pen
+        </div>
+      </div>
 
-<div className="top-bar">
-  <div className="wrap">
-    Made by <b>Olivia</b> · 7+ years in college essay guidance | GCC Certified Career Counselor | Content Specialist @The Red Pen
-  </div>
-</div>
-
-<header className="nav">
-  <div className="wrap nav-in">
-    <div className="logo">
-  <span className="mark">P</span>
-  <span className="brand">
-    Peer<b>Connect</b>
-  </span>
-</div>
-    <nav>
-      <a href="#results">Peer directory</a>
-      <a href="#results" className="pill">
-        Talk to admits
-      </a>
-    </nav>
-  </div>
-</header>
+      <header className="nav">
+        <div className="wrap nav-in">
+          <div className="logo">
+            <span className="mark">P</span>
+            <span className="brand">
+              Peer<b>Connect</b>
+            </span>
+          </div>
+          <nav>
+            <a href="#results">Peer directory</a>
+            <a href="#results" className="pill">
+              Talk to admits
+            </a>
+          </nav>
+        </div>
+      </header>
 
       <section className="hero">
         <div className="wrap">
@@ -248,68 +248,4 @@ export default function App() {
 
           {state === "error" && (
             <p className="note">
-              Can’t reach the server. Run <code>npm run dev</code> inside <code>server</code>.
-            </p>
-          )}
-          {state === "ready" && list.length === 0 && (
-            <p className="note">No peers match these filters. Click Clear all to browse everyone.</p>
-          )}
-
-          {list.map((m) => (
-            <article className="card" key={m.id}>
-              <div className="info">
-                <div className="avatar" style={{ background: m.color }}>
-                  {initials(m.name)}
-                </div>
-                <div className="body">
-                  <h3>{m.name}</h3>
-                  <p className="role">
-                    {m.institution} · <span className="muted">{m.cohort}</span>
-                  </p>
-                  <p className="meta">
-                    {m.track} · {m.degree} · {m.category}
-                  </p>
-                  <p className="meta">
-                    <b>{m.region}</b>
-                  </p>
-                  <p className="headline">{m.headline}</p>
-                  <p className="fee">
-                    ₹{m.fee.toLocaleString("en-IN")} <span>per 1-on-1 30 min call</span>
-                  </p>
-                  <p className="stories">
-                    <span className="thumb">👍 {m.rating}%</span>
-                    <span className="muted"> {m.sessions} student calls</span>
-                  </p>
-                  <div className="tags">
-                    {m.badges.map((b) => (
-                      <span key={b}>{b}</span>
-                    ))}
-                  </div>
-                </div>
-              </div>
-              <div className="cta">
-                {m.next ? (
-                  <p className={"avail " + (m.next.date === todayStr ? "now" : "later")}>
-                    {m.next.date === todayStr ? "● Open today" : `● Next: ${fmtDay(m.next.date)}`}
-                    <small>{fmtTime(m.next.time)}</small>
-                  </p>
-                ) : (
-                  <p className="avail none">No slots open</p>
-                )}
-                <button className="book" disabled={!m.next} onClick={() => setSel(m)}>
-                  Talk to {m.name.split(" ")[0]}
-                  <small>Pay ₹{m.fee.toLocaleString("en-IN")}</small>
-                </button>
-              </div>
-            </article>
-          ))}
-        </section>
-      </main>
-
-      <footer className="foot">
-  © PeerPath Connect · Made by Olivia · Peer experiences only; admissions & ROI decisions remain yours.
-</footer>
-      {sel && <BookingModal mentor={sel} onClose={() => setSel(null)} />}
-    </>
-  );
-}
+              Can’t reach
