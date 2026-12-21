@@ -3,6 +3,14 @@ import { fmtDay, fmtTime, getMentors, ymd } from "./api";
 import { Filters, PeerMentor } from "./types";
 import BookingModal from "./BookingModal";
 
+type MentorRecord = PeerMentor & {
+  exams?: string[];
+  office?: string;
+  city?: string;
+  title?: string;
+  stories?: number;
+};
+
 const REGIONS = [
   "United States",
   "United Kingdom",
@@ -248,4 +256,81 @@ export default function App() {
 
           {state === "error" && (
             <p className="note">
-              Can’t reach
+              Can’t reach the server. Run <code>npm run dev</code> inside <code>server</code>.
+            </p>
+          )}
+          {state === "ready" && list.length === 0 && (
+            <p className="note">No peers match these filters. Click Clear all to browse everyone.</p>
+          )}
+
+          {list.map((item) => {
+            const m = item as MentorRecord;
+            const badges = Array.isArray(m.badges)
+              ? m.badges
+              : Array.isArray(m.exams)
+                ? m.exams
+                : [];
+            const institution = m.institution || m.office || "";
+            const region = m.region || m.city || "";
+            const headline = m.headline || m.title || "";
+            const sessions = m.sessions ?? m.stories ?? 0;
+
+            return (
+              <article className="card" key={m.id}>
+                <div className="info">
+                  <div className="avatar" style={{ background: m.color }}>
+                    {initials(m.name)}
+                  </div>
+                  <div className="body">
+                    <h3>{m.name}</h3>
+                    <p className="role">
+                      {institution} {m.cohort ? <>· <span className="muted">{m.cohort}</span></> : null}
+                    </p>
+                    <p className="meta">
+                      {[m.track, m.degree, m.category].filter(Boolean).join(" · ")}
+                    </p>
+                    <p className="meta">
+                      <b>{region}</b>
+                    </p>
+                    <p className="headline">{headline}</p>
+                    <p className="fee">
+                      ₹{(m.fee ?? 0).toLocaleString("en-IN")} <span>per 1-on-1 30 min call</span>
+                    </p>
+                    <p className="stories">
+                      <span className="thumb">👍 {m.rating ?? 0}%</span>
+                      <span className="muted"> {sessions} student calls</span>
+                    </p>
+                    <div className="tags">
+                      {badges.map((b) => (
+                        <span key={b}>{b}</span>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+                <div className="cta">
+                  {m.next ? (
+                    <p className={"avail " + (m.next.date === todayStr ? "now" : "later")}>
+                      {m.next.date === todayStr ? "● Open today" : `● Next: ${fmtDay(m.next.date)}`}
+                      <small>{fmtTime(m.next.time)}</small>
+                    </p>
+                  ) : (
+                    <p className="avail none">No slots open</p>
+                  )}
+                  <button className="book" disabled={!m.next} onClick={() => setSel(m)}>
+                    Talk to {(m.name || "").split(" ")[0] || "mentor"}
+                    <small>Pay ₹{(m.fee ?? 0).toLocaleString("en-IN")}</small>
+                  </button>
+                </div>
+              </article>
+            );
+          })}
+        </section>
+      </main>
+
+      <footer className="foot">
+        © PeerPath Connect · Made by Olivia · Peer experiences only; admissions & ROI decisions remain yours.
+      </footer>
+      {sel && <BookingModal mentor={sel} onClose={() => setSel(null)} />}
+    </>
+  );
+}
