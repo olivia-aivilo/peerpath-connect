@@ -1,89 +1,336 @@
-import { Filters, PeerMentor, Slot } from "./types";
+import { useEffect, useState } from "react";
+import { fmtDay, fmtTime, getMentors, ymd } from "./api";
+import { Filters, PeerMentor } from "./types";
+import BookingModal from "./BookingModal";
 
-const API_BASE = "https://peerpath-connect.onrender.com";
+type MentorRecord = PeerMentor & {
+  exams?: string[];
+  office?: string;
+  city?: string;
+  title?: string;
+  stories?: number;
+};
 
-export function ymd(d: Date): string {
-  return d.toISOString().slice(0, 10);
-}
+const REGIONS = [
+  "United States",
+  "United Kingdom",
+  "Europe",
+  "Singapore",
+  "India (Liberal Arts)",
+  "Global / Olympiad",
+  "Global / Research",
+  "Global / Exams",
+];
 
-export function fmtDay(dateStr: string): string {
-  if (!dateStr) return "";
-  const d = new Date(`${dateStr}T00:00:00`);
-  if (Number.isNaN(d.getTime())) return dateStr;
-  return d.toLocaleDateString("en-IN", { day: "numeric", month: "short" });
-}
+const TILES = [
+  { cat: "STEM & CS", icon: "💻", sub: "MIT, Stanford, NUS, NTU" },
+  { cat: "Liberal Arts & Econ", icon: "📚", sub: "Harvard, Yale, Ashoka, Krea" },
+  { cat: "MBA & Finance", icon: "📊", sub: "Wharton, INSEAD, IE Spain" },
+  { cat: "Olympiads", icon: "🧮", sub: "IMO, INMO, math proofs" },
+  { cat: "Summer Programs", icon: "🔬", sub: "RSI, YYGS, research" },
+  { cat: "Entrance Exams", icon: "📝", sub: "SAT 1580+, pacing & ROI" },
+];
 
-export function fmtTime(timeStr: string): string {
-  if (!timeStr) return "";
-  const [h, m] = timeStr.split(":").map(Number);
-  if (Number.isNaN(h) || Number.isNaN(m)) return timeStr;
-  const d = new Date();
-  d.setHours(h, m, 0, 0);
-  return d.toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit" });
-}
+const initials = (n: string) =>
+  (n || "")
+    .split(" ")
+    .filter(Boolean)
+    .map((w) => w[0])
+    .slice(0, 2)
+    .join("");
 
-export async function getMentors(f: Filters): Promise<PeerMentor[]> {
-  const params = new URLSearchParams();
-  if (f.track) params.set("track", f.track);
-  if (f.region) params.set("region", f.region);
-  if (f.degree) params.set("degree", f.degree);
-  if (f.cat) params.set("cat", f.cat);
-  if (f.q.trim()) params.set("q", f.q.trim());
-  if (f.sort) params.set("sort", f.sort);
-  if (f.maxFee) params.set("maxFee", f.maxFee);
-  if (f.today) params.set("today", "true");
+const init: Filters = {
+  track: "",
+  region: "",
+  degree: "",
+  cat: "",
+  q: "",
+  sort: "rating",
+  maxFee: "",
+  today: false,
+};
 
-  const res = await fetch(`${API_BASE}/api/counsellors?${params.toString()}`);
-  if (!res.ok) throw new Error("Failed to load peer mentors");
-
-  const data: unknown = await res.json();
-  const list = Array.isArray(data)
-    ? data
-    : Array.isArray((data as { counsellors?: unknown })?.counsellors)
-      ? (data as { counsellors: unknown[] }).counsellors
-      : [];
-
-  return list.map((item) => {
-    const m = (item ?? {}) as Record<string, unknown>;
-    return {
-      ...(m as unknown as PeerMentor),
-      exams: Array.isArray(m.exams) ? m.exams : [],
-      slots: Array.isArray(m.slots) ? m.slots : [],
-    };
-  });
-}
-
-export async function getSlots(mentorId: string): Promise<Slot[]> {
-  const res = await fetch(
-    `${API_BASE}/api/counsellors/${encodeURIComponent(mentorId)}/slots`
-  );
-  if (!res.ok) throw new Error("Failed to load slots");
-
-  const data: unknown = await res.json();
-  if (Array.isArray(data)) return data as Slot[];
-  if (Array.isArray((data as { slots?: unknown })?.slots)) {
-    return (data as { slots: Slot[] }).slots;
-  }
-  return [];
-}
-
-export async function createBooking(payload: {
-  mentorId: string;
-  date: string;
-  time: string;
+function Radio({
+  name,
+  value,
+  set,
+  opts,
+}: {
   name: string;
-  email: string;
-  phone: string;
-  notes: string;
+  value: string;
+  set: (v: string) => void;
+  opts: [string, string][];
 }) {
-  const res = await fetch(`${API_BASE}/api/bookings`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(payload),
-  });
-  if (!res.ok) {
-    const err = await res.json().catch(() => ({}));
-    throw new Error(err.error || "Booking failed");
-  }
-  return res.json();
+  return (
+    <>
+      {opts.map(([v, l]) => (
+        <label className="opt" key={v}>
+          <input type="radio" name={name} checked={value === v} onChange={() => set(v)} />
+          <span>{l}</span>
+        </label>
+      ))}
+    </>
+  );
+}
+
+export default function App() {
+  const [f, setF] = useState<Filters>(init);
+  const [list, setList] = useState<PeerMentor[]>([]);
+  const [state, setState] = useState<"loading" | "ready" | "error">("loading");
+  const [sel, setSel] = useState<PeerMentor | null>(null);
+  const up = (p: Partial<Filters>) => setF((x) => ({ ...x, ...p }));
+
+  useEffect(() => {
+    const t = setTimeout(() => {
+      getMentors(f)
+        .then((d) => {
+          setList(Array.isArray(d) ? d : []);
+          setState("ready");
+        })
+        .catch(() => setState("error"));
+    }, 180);
+    return () => clearTimeout(t);
+  }, [f]);
+
+  const todayStr = ymd(new Date());
+  const goCat = (cat: string) => {
+    up({ cat: f.cat === cat ? "" : cat });
+    document.getElementById("results")?.scrollIntoView({ behavior: "smooth" });
+  };
+
+  return (
+    <>
+      <div className="top-bar">
+        <div className="wrap">
+          Made by <b>Olivia</b> · 7+ years in college essay guidance | GCC Certified Career Counselor | Content Specialist @The Red Pen
+        </div>
+      </div>
+
+      <header className="nav">
+        <div className="wrap nav-in">
+          <div className="logo">
+            <span className="mark">P</span>
+            <span className="brand">
+              Peer<b>Connect</b>
+            </span>
+          </div>
+          <nav>
+            <a href="#results">Peer directory</a>
+            <a href="#results" className="pill">
+              Talk to admits
+            </a>
+          </nav>
+        </div>
+      </header>
+
+      <section className="hero">
+        <div className="wrap">
+          <span className="kicker">Not counsellors · Verified admits & winners</span>
+          <h1>Make decisions wisely before spending $100k+ on higher education abroad</h1>
+          <p>
+            1-on-1 reality checks with students at MIT, Stanford, Harvard, Wharton, Oxbridge, INSEAD,
+            IE Spain, NUS, NTU, Ashoka, Krea, FLAME — plus IMO, ISEF, RSI, YYGS & SAT scorers.
+          </p>
+          <div className="search">
+            <select
+              value={f.region}
+              onChange={(e) => up({ region: e.target.value })}
+              aria-label="Destination or track"
+            >
+              <option value="">All destinations & tracks</option>
+              {REGIONS.map((r) => (
+                <option key={r}>{r}</option>
+              ))}
+            </select>
+            <input
+              value={f.q}
+              onChange={(e) => up({ q: e.target.value })}
+              placeholder="Search MIT, INSEAD, Ashoka, IMO, ISEF, RSI, YYGS, SAT, MBA..."
+              aria-label="Search"
+            />
+            <button onClick={() => document.getElementById("results")?.scrollIntoView({ behavior: "smooth" })}>
+              Search
+            </button>
+          </div>
+        </div>
+      </section>
+
+      <section className="wrap tiles">
+        {TILES.map((t) => (
+          <button
+            key={t.cat}
+            className={"tile" + (f.cat === t.cat ? " on" : "")}
+            onClick={() => goCat(t.cat)}
+          >
+            <span className="ico">{t.icon}</span>
+            <b>{t.cat}</b>
+            <small>{t.sub}</small>
+          </button>
+        ))}
+      </section>
+
+      <main className="wrap results" id="results">
+        <aside className="filters">
+          <div className="fh">
+            <b>Filters</b>
+            <button onClick={() => setF(init)}>Clear all</button>
+          </div>
+
+          <fieldset>
+            <legend>Pathway</legend>
+            <Radio
+              name="track"
+              value={f.track}
+              set={(v) => up({ track: v })}
+              opts={[
+                ["", "All"],
+                ["Universities", "Universities"],
+                ["Competitions & Exams", "Competitions & Exams"],
+              ]}
+            />
+          </fieldset>
+
+          <fieldset>
+            <legend>Degree / Format</legend>
+            <Radio
+              name="degree"
+              value={f.degree}
+              set={(v) => up({ degree: v })}
+              opts={[
+                ["", "All"],
+                ["Bachelors", "Bachelors (UG)"],
+                ["Masters", "Masters (MS / MiM)"],
+                ["MBA", "MBA"],
+                ["Program / Exam", "Olympiads, RSI/YYGS & SAT"],
+              ]}
+            />
+          </fieldset>
+
+          <fieldset>
+            <legend>Sort by</legend>
+            <Radio
+              name="sort"
+              value={f.sort}
+              set={(v) => up({ sort: v })}
+              opts={[
+                ["rating", "Highest rated"],
+                ["fee", "Lowest fee"],
+                ["sessions", "Most peer calls"],
+              ]}
+            />
+          </fieldset>
+
+          <fieldset>
+            <legend>Session fee</legend>
+            <Radio
+              name="maxFee"
+              value={f.maxFee}
+              set={(v) => up({ maxFee: v })}
+              opts={[
+                ["", "Any"],
+                ["1500", "Up to ₹1,500"],
+                ["2500", "Up to ₹2,500"],
+                ["4000", "Up to ₹4,000"],
+              ]}
+            />
+          </fieldset>
+
+          <fieldset>
+            <legend>Availability</legend>
+            <label className="opt">
+              <input type="checkbox" checked={f.today} onChange={(e) => up({ today: e.target.checked })} />
+              <span>Available today</span>
+            </label>
+          </fieldset>
+        </aside>
+
+        <section>
+          <h2 className="rh">
+            {state === "ready" ? `${list.length} peer mentor${list.length === 1 ? "" : "s"}` : "Peer mentors"}
+            {f.cat ? ` · ${f.cat}` : ""}
+            {f.region ? ` · ${f.region}` : ""}
+          </h2>
+          <p className="muted trust">
+            ✔ Admitted students & winners (not commission counsellors) · Honest ROI & debt breakdowns · Instant slots
+          </p>
+
+          {state === "error" && (
+            <p className="note">
+              Can’t reach the server. Run <code>npm run dev</code> inside <code>server</code>.
+            </p>
+          )}
+          {state === "ready" && list.length === 0 && (
+            <p className="note">No peers match these filters. Click Clear all to browse everyone.</p>
+          )}
+
+          {list.map((item) => {
+            const m = item as MentorRecord;
+            const badges = Array.isArray(m.badges)
+              ? m.badges
+              : Array.isArray(m.exams)
+                ? m.exams
+                : [];
+            const institution = m.institution || m.office || "";
+            const region = m.region || m.city || "";
+            const headline = m.headline || m.title || "";
+            const sessions = m.sessions ?? m.stories ?? 0;
+
+            return (
+              <article className="card" key={m.id}>
+                <div className="info">
+                  <div className="avatar" style={{ background: m.color }}>
+                    {initials(m.name)}
+                  </div>
+                  <div className="body">
+                    <h3>{m.name}</h3>
+                    <p className="role">
+                      {institution} {m.cohort ? <>· <span className="muted">{m.cohort}</span></> : null}
+                    </p>
+                    <p className="meta">
+                      {[m.track, m.degree, m.category].filter(Boolean).join(" · ")}
+                    </p>
+                    <p className="meta">
+                      <b>{region}</b>
+                    </p>
+                    <p className="headline">{headline}</p>
+                    <p className="fee">
+                      ₹{(m.fee ?? 0).toLocaleString("en-IN")} <span>per 1-on-1 30 min call</span>
+                    </p>
+                    <p className="stories">
+                      <span className="thumb">👍 {m.rating ?? 0}%</span>
+                      <span className="muted"> {sessions} student calls</span>
+                    </p>
+                    <div className="tags">
+                      {badges.map((b) => (
+                        <span key={b}>{b}</span>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+                <div className="cta">
+                  {m.next ? (
+                    <p className={"avail " + (m.next.date === todayStr ? "now" : "later")}>
+                      {m.next.date === todayStr ? "● Open today" : `● Next: ${fmtDay(m.next.date)}`}
+                      <small>{fmtTime(m.next.time)}</small>
+                    </p>
+                  ) : (
+                    <p className="avail none">No slots open</p>
+                  )}
+                  <button className="book" disabled={!m.next} onClick={() => setSel(m)}>
+                    Talk to {(m.name || "").split(" ")[0] || "mentor"}
+                    <small>Pay ₹{(m.fee ?? 0).toLocaleString("en-IN")}</small>
+                  </button>
+                </div>
+              </article>
+            );
+          })}
+        </section>
+      </main>
+
+      <footer className="foot">
+        © PeerPath Connect · Made by Olivia · Peer experiences only; admissions & ROI decisions remain yours.
+      </footer>
+      {sel && <BookingModal mentor={sel} onClose={() => setSel(null)} />}
+    </>
+  );
 }
