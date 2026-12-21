@@ -22,33 +22,6 @@ export function fmtTime(timeStr: string): string {
   return d.toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit" });
 }
 
-function normalizeMentor(raw: any): PeerMentor {
-  const exams = Array.isArray(raw?.exams)
-    ? raw.exams
-    : Array.isArray(raw?.tags)
-      ? raw.tags
-      : [];
-  const slots = Array.isArray(raw?.slots) ? raw.slots : [];
-
-  return {
-    ...raw,
-    id: String(raw?.id ?? ""),
-    name: String(raw?.name ?? ""),
-    title: String(raw?.title ?? ""),
-    category: String(raw?.category ?? ""),
-    city: String(raw?.city ?? ""),
-    office: String(raw?.office ?? ""),
-    experience: Number(raw?.experience ?? 0),
-    fee: Number(raw?.fee ?? 0),
-    rating: Number(raw?.rating ?? 0),
-    stories: Number(raw?.stories ?? 0),
-    color: String(raw?.color ?? "#1d4ed8"),
-    exams,
-    slots,
-    next: raw?.next ?? slots[0] ?? null,
-  } as PeerMentor;
-}
-
 export async function getMentors(f: Filters): Promise<PeerMentor[]> {
   const params = new URLSearchParams();
   if (f.track) params.set("track", f.track);
@@ -63,18 +36,21 @@ export async function getMentors(f: Filters): Promise<PeerMentor[]> {
   const res = await fetch(`${API_BASE}/api/counsellors?${params.toString()}`);
   if (!res.ok) throw new Error("Failed to load peer mentors");
 
-  const data = await res.json();
+  const data: unknown = await res.json();
   const list = Array.isArray(data)
     ? data
-    : Array.isArray(data?.counsellors)
-      ? data.counsellors
-      : Array.isArray(data?.mentors)
-        ? data.mentors
-        : Array.isArray(data?.data)
-          ? data.data
-          : [];
+    : Array.isArray((data as { counsellors?: unknown })?.counsellors)
+      ? (data as { counsellors: unknown[] }).counsellors
+      : [];
 
-  return list.map(normalizeMentor);
+  return list.map((item) => {
+    const m = (item ?? {}) as Record<string, unknown>;
+    return {
+      ...(m as unknown as PeerMentor),
+      exams: Array.isArray(m.exams) ? m.exams : [],
+      slots: Array.isArray(m.slots) ? m.slots : [],
+    };
+  });
 }
 
 export async function getSlots(mentorId: string): Promise<Slot[]> {
@@ -83,10 +59,11 @@ export async function getSlots(mentorId: string): Promise<Slot[]> {
   );
   if (!res.ok) throw new Error("Failed to load slots");
 
-  const data = await res.json();
-  if (Array.isArray(data)) return data;
-  if (Array.isArray(data?.slots)) return data.slots;
-  if (Array.isArray(data?.data)) return data.data;
+  const data: unknown = await res.json();
+  if (Array.isArray(data)) return data as Slot[];
+  if (Array.isArray((data as { slots?: unknown })?.slots)) {
+    return (data as { slots: Slot[] }).slots;
+  }
   return [];
 }
 
@@ -98,3 +75,15 @@ export async function createBooking(payload: {
   email: string;
   phone: string;
   notes: string;
+}) {
+  const res = await fetch(`${API_BASE}/api/bookings`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    throw new Error(err.error || "Booking failed");
+  }
+  return res.json();
+}
