@@ -1,6 +1,6 @@
 import { Filters, PeerMentor, Slot } from "./types";
 
-const API_BASE = "https://college-connect-zin5.onrender.com";
+const API_BASE = "https://peerpath-connect.onrender.com";
 
 export function ymd(d: Date): string {
   return d.toISOString().slice(0, 10);
